@@ -13,8 +13,7 @@ import java.util.concurrent.CompletableFuture;
 
 @EventBusSubscriber(
         modid = Git.MOD_ID,
-        value = Dist.CLIENT,
-        bus = EventBusSubscriber.Bus.GAME
+        value = Dist.CLIENT
 )
 public final class ClientReset {
     private static volatile Pending pending;

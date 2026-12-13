@@ -1,7 +1,9 @@
 package com.github.pandorka132.git.Actions;
 
 import com.github.pandorka132.git.Git;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.api.distmarker.Dist;
@@ -11,6 +13,10 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.NoHeadException;
 import org.eclipse.jgit.dircache.DirCacheIterator;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
@@ -30,7 +36,22 @@ import static com.github.pandorka132.git.Git.jgit;
 
 
 public class GitActions {
-    public static RevCommit commit(String message, MinecraftServer server) {
+    public static RevCommit commit(String message, CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        try {
+            Ref head = jgit.getRepository().exactRef(Constants.HEAD);
+            if (head == null || !head.isSymbolic()) {
+                source.getPlayerOrException().sendSystemMessage(Component.literal(
+                        "Cannot commit while HEAD is detached. Use /git attach first or reset to master with /git reset"
+                ));
+                throw new IllegalStateException("Cannot commit while HEAD is detached");
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to check HEAD state!", e);
+        } catch (CommandSyntaxException e) {
+            throw new RuntimeException(e);
+        }
+
         server.saveEverything(false, true, false);
 
         long start = System.nanoTime();
@@ -68,9 +89,11 @@ public class GitActions {
             try {
                 jgit.reset()
                         .setMode(ResetCommand.ResetType.HARD)
-                        .setRef(Constants.HEAD)
+                        .setRef(Constants.R_HEADS + "master")
                         .call();
-            } catch (GitAPIException e) {
+                jgit.getRepository().updateRef(Constants.HEAD)
+                        .link(Constants.R_HEADS + "master");
+            } catch (GitAPIException | IOException e) {
                 throw new RuntimeException("Failed to reset!", e);
             }
         });
@@ -113,6 +136,11 @@ public class GitActions {
                         .setForced(true)
                         .call();
 
+                jgit.reset()
+                        .setMode(ResetCommand.ResetType.HARD)
+                        .setRef(Constants.HEAD)
+                        .call();
+
                 LOGGER.info("Checkout after: target={}, HEAD={}, symbolic={}",
                         commitId,
                         repository.resolve(Constants.HEAD),
@@ -124,15 +152,10 @@ public class GitActions {
     }
 
     public static void attach(CommandSourceStack source) {
-        MinecraftServer server = source.getServer();
-
-
         try {
-            jgit.reset()
-                    .setMode(ResetCommand.ResetType.SOFT)
-                    .setRef(Constants.HEAD)
-                    .call();
-        } catch (GitAPIException e) {
+            jgit.getRepository().updateRef(Constants.HEAD)
+                    .link(Constants.R_HEADS + "master");
+        } catch (IOException e) {
             throw new RuntimeException(e);
         }
     }
@@ -160,6 +183,50 @@ public class GitActions {
         }
 
         return commits;
+    }
+
+    public static String getStatus() {
+        Repository repository = jgit.getRepository();
+
+        try {
+            Status status = jgit.status().call();
+            Ref head = repository.exactRef(Constants.HEAD);
+            String branch = head != null && head.isSymbolic()
+                    ? head.getTarget().getName().substring(Constants.R_HEADS.length())
+                    : "Detached HEAD";
+
+            String headCommit = formatCommit(repository, Constants.HEAD);
+            String masterCommit = formatCommit(repository, Constants.R_HEADS + "master");
+
+            int stagedChanges = status.getAdded().size()
+                    + status.getChanged().size()
+                    + status.getRemoved().size();
+            int unstagedChanges = status.getModified().size()
+                    + status.getMissing().size()
+                    + status.getConflicting().size();
+
+            return "HEAD: " + headCommit + "\n"
+                    + "Branch: " + branch + "\n"
+                    + "master: " + masterCommit + "\n"
+                    + "Working tree: " + (status.isClean() ? "Clean" : "Modified") + "\n"
+                    + "Staged changes: " + stagedChanges + "\n"
+                    + "Unstaged changes: " + unstagedChanges + "\n"
+                    + "Untracked files: " + status.getUntracked().size();
+        } catch (GitAPIException | IOException e) {
+            throw new RuntimeException("Failed to read Git status!", e);
+        }
+    }
+
+    private static String formatCommit(Repository repository, String revision) throws IOException {
+        ObjectId commitId = repository.resolve(revision);
+        if (commitId == null) {
+            return "None";
+        }
+
+        try (RevWalk walk = new RevWalk(repository)) {
+            RevCommit commit = walk.parseCommit(commitId);
+            return commit.getId().abbreviate(7).name() + " (" + commit.getShortMessage() + ")";
+        }
     }
 
     public static void addFiles() {

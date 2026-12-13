@@ -31,7 +31,7 @@ public class Command {
                                             String message = context.getArgument("message", String.class);
                                             ServerPlayer player = context.getSource().getPlayerOrException();
 
-                                            RevCommit commit = GitActions.commit(message, context.getSource().getServer());
+                                            RevCommit commit = GitActions.commit(message, context.getSource());
 
                                             player.sendSystemMessage(Component.literal("New commit: " + commit.getShortMessage()));
                                             return Command.SINGLE_SUCCESS;
@@ -41,6 +41,14 @@ public class Command {
                         .then(Commands.literal("reset")
                                 .executes(context -> {
                                     GitActions.reset(context.getSource());
+                                    return Command.SINGLE_SUCCESS;
+                                })
+                        )
+                        .then(Commands.literal("status")
+                                .executes(context -> {
+                                    context.getSource().getPlayerOrException().sendSystemMessage(
+                                            Component.literal(GitActions.getStatus())
+                                    );
                                     return Command.SINGLE_SUCCESS;
                                 })
                         )
