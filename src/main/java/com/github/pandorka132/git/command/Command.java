@@ -1,5 +1,6 @@
 package com.github.pandorka132.git.command;
 
+import com.github.pandorka132.git.Git;
 import com.github.pandorka132.git.Actions.GitActions;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
@@ -38,6 +39,19 @@ public class Command {
                                 )
                         )
                         .then(Commands.literal("reset")
+                                .executes(context -> {
+                                    GitActions.reset(context.getSource());
+                                    return Command.SINGLE_SUCCESS;
+                                })
+                        )
+                        .then(Commands.literal("attach")
+                                .executes(context -> {
+                                    GitActions.attach(context.getSource());
+                                    return Command.SINGLE_SUCCESS;
+                                })
+                        )
+
+                        .then(Commands.literal("checkout")
                                 .then(Commands.argument("commit", StringArgumentType.greedyString())
                                         .suggests((context, builder) -> {
                                                     String remaining = builder.getRemainingLowerCase();
@@ -85,10 +99,12 @@ public class Command {
                                             if (found == null) {
                                                 throw new IllegalArgumentException("Commit not found!");
                                             }
+                                            Git.LOGGER.info("Checkout requested: input='{}', selected={} ({})",
+                                                    input, found.getId().getName(), found.getShortMessage());
                                             //context.getSource().getPlayerOrException().sendSystemMessage(Component.literal("Commit: " + found.getShortMessage()));
 
-                                            context.getSource().getPlayerOrException().sendSystemMessage(Component.literal("Starting reset"));
-                                            GitActions.reset(context.getSource(), found);
+                                            context.getSource().getPlayerOrException().sendSystemMessage(Component.literal("Starting checkout"));
+                                            GitActions.checkout(context.getSource(), found);
 
                                             return Command.SINGLE_SUCCESS;
                                         })

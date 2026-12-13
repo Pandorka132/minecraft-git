@@ -10,6 +10,7 @@ import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.NoHeadException;
 import org.eclipse.jgit.dircache.DirCacheIterator;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
@@ -55,33 +56,19 @@ public class GitActions {
 
         return commit;
     }
-
-    public static void reset(CommandSourceStack source, RevCommit commit) {
+    public static void reset(CommandSourceStack source) {
         MinecraftServer server = source.getServer();
-
-        if (!server.isSingleplayer()) {
-            throw new IllegalStateException(
-                    "World reset is only supported in singleplayer."
-            );
-        }
-
-        if (FMLEnvironment.dist != Dist.CLIENT) {
-            throw new IllegalStateException(
-                    "World reset requires a client."
-            );
-        }
-
         String worldName = server.getWorldPath(LevelResource.ROOT)
-                .getParent()
+                .toAbsolutePath()
+                .normalize()
                 .getFileName()
                 .toString();
-        String commitId = commit.getId().getName();
 
         ClientReset.begin(server, worldName, () -> {
             try {
                 jgit.reset()
                         .setMode(ResetCommand.ResetType.HARD)
-                        .setRef(commitId)
+                        .setRef(Constants.HEAD)
                         .call();
             } catch (GitAPIException e) {
                 throw new RuntimeException("Failed to reset!", e);
@@ -89,16 +76,81 @@ public class GitActions {
         });
     }
 
+    public static void checkout(CommandSourceStack source, RevCommit commit) {
+        MinecraftServer server = source.getServer();
+
+        if (!server.isSingleplayer()) {
+            throw new IllegalStateException(
+                    "World checkout is only supported in singleplayer."
+            );
+        }
+
+        if (FMLEnvironment.dist != Dist.CLIENT) {
+            throw new IllegalStateException(
+                    "World checkout requires a client."
+            );
+        }
+
+        String worldName = server.getWorldPath(LevelResource.ROOT)
+                .toAbsolutePath()
+                .normalize()
+                .getFileName()
+                .toString();
+
+        String commitId = commit.getId().getName();
+
+        ClientReset.begin(server, worldName, () -> {
+            try {
+                var repository = jgit.getRepository();
+                LOGGER.info("Checkout before: target={}, HEAD={}, symbolic={}, repo={}",
+                        commitId,
+                        repository.resolve(Constants.HEAD),
+                        repository.exactRef(Constants.HEAD).isSymbolic(),
+                        repository.getDirectory());
+
+                jgit.checkout()
+                        .setName(commitId)
+                        .setForced(true)
+                        .call();
+
+                LOGGER.info("Checkout after: target={}, HEAD={}, symbolic={}",
+                        commitId,
+                        repository.resolve(Constants.HEAD),
+                        repository.exactRef(Constants.HEAD).isSymbolic());
+            } catch (GitAPIException | IOException e) {
+                throw new RuntimeException("Failed to checkout!", e);
+            }
+        });
+    }
+
+    public static void attach(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+
+
+        try {
+            jgit.reset()
+                    .setMode(ResetCommand.ResetType.SOFT)
+                    .setRef(Constants.HEAD)
+                    .call();
+        } catch (GitAPIException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     public static List<RevCommit> getCommits() {
         List<RevCommit> commits = new ArrayList<>();
 
         RevWalk walk;
         try {
-            walk = (RevWalk) jgit.log().call();
+            walk = (RevWalk) jgit.log()
+                    .all()
+                    .call();
         } catch (NoHeadException e) {
             return commits;
         } catch (GitAPIException e) {
             throw new RuntimeException("Failed to read commits!", e);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
 
         try (walk) {

@@ -34,7 +34,7 @@ public final class ClientReset {
             Runnable resetOperation
     ) {
         if (pending != null) {
-            throw new IllegalStateException("A world reset is already running.");
+            throw new IllegalStateException("A world checkout is already running.");
         }
 
         RestoreScreen screen = new RestoreScreen();

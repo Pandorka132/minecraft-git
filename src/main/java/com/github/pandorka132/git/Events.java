@@ -24,7 +24,14 @@ public class Events {
         if (Git.jgit!=null){
             Path gitPath = Git.jgit.getRepository().getDirectory().toPath().toAbsolutePath().normalize().getParent();
             if (gitPath.equals(savePath)){
-                LOGGER.info("Git already loaded!");
+                try {
+                    LOGGER.info("Git already loaded for world: path={}, HEAD={}, symbolic={}",
+                            savePath,
+                            jgit.getRepository().resolve(org.eclipse.jgit.lib.Constants.HEAD),
+                            jgit.getRepository().exactRef(org.eclipse.jgit.lib.Constants.HEAD).isSymbolic());
+                } catch (java.io.IOException e) {
+                    throw new RuntimeException(e);
+                }
                 return;
             } else {
                 LOGGER.info("Closing other world's git");
@@ -33,6 +40,13 @@ public class Events {
         }
 
         GitActions.loadGit(relativeSavePath);
-        LOGGER.info("Git loaded!");
+        try {
+            LOGGER.info("Git loaded for world: path={}, HEAD={}, symbolic={}",
+                    savePath,
+                    jgit.getRepository().resolve(org.eclipse.jgit.lib.Constants.HEAD),
+                    jgit.getRepository().exactRef(org.eclipse.jgit.lib.Constants.HEAD).isSymbolic());
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 }
