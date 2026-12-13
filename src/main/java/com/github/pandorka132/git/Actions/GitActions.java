@@ -155,7 +155,10 @@ public class GitActions {
         try {
             jgit.getRepository().updateRef(Constants.HEAD)
                     .link(Constants.R_HEADS + "master");
-        } catch (IOException e) {
+            source.getPlayerOrException().sendSystemMessage(Component.literal(
+                    "Attached HEAD to master"
+            ));
+        } catch (IOException | CommandSyntaxException e) {
             throw new RuntimeException(e);
         }
     }
