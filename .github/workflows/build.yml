@@ -10,13 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  issues: write
-  checks: write
-  contents: write
-  pull-requests: write
-
-env:
-  RELEASE_TYPE: ${{ endsWith(github.ref_name, 'main') && 'stable' || (endsWith(github.ref_name, 'beta') && 'beta' || 'alpha') }}
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -39,8 +33,7 @@ jobs:
             versions/dependencies/*.properties
             *.properties
             *.gradle.kts
-          java-version: |
-            25
+          java-version: 25
           check-latest: true
           distribution: temurin
 
@@ -51,48 +44,10 @@ jobs:
           cache-provider: basic
 
       - name: "🔓 Adjust script permissions"
-        run: chmod +x ./gradlew ./scripts/release.sh
+        run: chmod +x ./gradlew
 
-      - name: "🔎 Determine version"
-        id: get-next-version
-        uses: cycjimmy/semantic-release-action@8be816a60e417d22b0e09b61adc23605036497eb # v7.1.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        with:
-          dry_run: true
-          extra_plugins: |
-            @meza/mezas-conventional-changelog
-            @semantic-release/changelog@6.0.0
-            @semantic-release/exec
-            @semantic-release/github
-            conventional-changelog-conventionalcommits@9
-            semantic-release-export-data
-
-      - name: "🧪 Run Dev Build"
-        if: ${{ steps.get-next-version.outputs.new_release_published != 'true' }}
+      - name: "🧪 Build & Test"
         run: ./gradlew buildAndCollect --stacktrace
-
-      - name: "🏗️ Build, Test & Release"
-        if: ${{ steps.get-next-version.outputs.new_release_published == 'true' }}
-        uses: cycjimmy/semantic-release-action@8be816a60e417d22b0e09b61adc23605036497eb # v7.1.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DO_PUBLISH: ${{ steps.get-next-version.outputs.new_release_published == 'true' }}
-          MODRINTH_ID: ${{ vars.MODRINTH_ID }}
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          CURSEFORGE_ID: ${{ vars.CURSEFORGE_ID }}
-          CURSEFORGE_SLUG: ${{ vars.CURSEFORGE_SLUG }}
-          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        with:
-          extra_plugins: |
-            @meza/mezas-conventional-changelog
-            @semantic-release/changelog@6.0.0
-            @semantic-release/exec
-            @semantic-release/github
-            conventional-changelog-conventionalcommits@9
-            semantic-release-export-data
 
       - name: "🕵️‍♂️ Collect artifacts"
         if: always()
