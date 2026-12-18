@@ -15,6 +15,7 @@ import org.eclipse.jgit.dircache.DirCacheIterator;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -41,15 +42,10 @@ public class GitActions {
         try {
             Ref head = jgit.getRepository().exactRef(Constants.HEAD);
             if (head == null || !head.isSymbolic()) {
-                source.getPlayerOrException().sendSystemMessage(Component.literal(
-                        "Cannot commit while HEAD is detached. Use /git attach first or reset to master with /git reset"
-                ));
-                throw new IllegalStateException("Cannot commit while HEAD is detached");
+                throw new IllegalStateException("Cannot commit while HEAD is detached. Use /git attach first or reset to master with /git reset");
             }
         } catch (IOException e) {
             throw new RuntimeException("Failed to check HEAD state!", e);
-        } catch (CommandSyntaxException e) {
-            throw new RuntimeException(e);
         }
 
         server.saveEverything(false, true, false);
@@ -153,12 +149,50 @@ public class GitActions {
 
     public static void attach(CommandSourceStack source) {
         try {
-            jgit.getRepository().updateRef(Constants.HEAD)
+            Repository repository = jgit.getRepository();
+            ObjectId head = repository.resolve(Constants.HEAD);
+            if (head == null) {
+                throw new IllegalStateException("Cannot attach because HEAD does not point to a commit.");
+            }
+
+            ObjectId previousMaster = repository.resolve(Constants.R_HEADS + "master");
+            if (previousMaster == null) {
+                throw new IllegalStateException("Cannot attach because master does not point to a commit.");
+            }
+
+            if (!previousMaster.equals(head)) {
+                String tagName = "abandoned/" + previousMaster.abbreviate(7).name();
+                String tagRef = Constants.R_TAGS + tagName;
+                Ref existingTag = repository.exactRef(tagRef);
+                if (existingTag == null) {
+                    try (RevWalk walk = new RevWalk(repository)) {
+                        RevCommit previousCommit = walk.parseCommit(previousMaster);
+                        jgit.tag()
+                                .setName(tagName)
+                                .setObjectId(previousCommit)
+                                .call();
+                    }
+                } else if (!previousMaster.equals(repository.resolve(tagRef))) {
+                    throw new IllegalStateException("Tag already exists but points to a different commit: " + tagName);
+                }
+            }
+
+            RefUpdate masterUpdate = repository.updateRef(Constants.R_HEADS + "master");
+            masterUpdate.setNewObjectId(head);
+            masterUpdate.setForceUpdate(true);
+            RefUpdate.Result result = masterUpdate.update();
+            if (result != RefUpdate.Result.NEW
+                    && result != RefUpdate.Result.FORCED
+                    && result != RefUpdate.Result.NO_CHANGE) {
+                throw new IOException("Failed to move master to HEAD: " + result);
+            }
+
+            repository.updateRef(Constants.HEAD)
                     .link(Constants.R_HEADS + "master");
             source.getPlayerOrException().sendSystemMessage(Component.literal(
-                    "Attached HEAD to master"
+                    "Moved master to HEAD and attached HEAD to master"
             ));
-        } catch (IOException | CommandSyntaxException e) {
+        } catch (IOException | GitAPIException | CommandSyntaxException e) {
             throw new RuntimeException(e);
         }
     }
